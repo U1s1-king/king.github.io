@@ -1385,11 +1385,14 @@ duration: s.duration || 0,
 lrc: s.lrc || s.lyric || ''
 };
 }
-function apiSearch(platform, kw, cb) {
-  /* 统一走 js/music-api.js：网易云走自建网关（带 id/封面/专辑），其余平台走 Meting 多镜像 */
+function apiSearch(platform, kw, cb, limit, offset) {
+  /* 统一走 js/music-api.js：网易云走自建网关（带 id/封面/专辑，支持 limit/offset），
+     其余平台走 Meting 多镜像。加载更多依赖 offset，所以走 searchPage。 */
   if (!window.MusicAPI) { cb(null, true); return; }
-  MusicAPI.searchOne(platform, kw, { limit: 20 })
-    .then(function (songs) {
+  const req = MusicAPI.searchPage
+    ? MusicAPI.searchPage(platform, kw, { limit: limit || 20, offset: offset || 0 })
+    : MusicAPI.searchOne(platform, kw, { limit: limit || 20 });
+  req.then(function (songs) {
       if (!songs || !songs.length) { cb(null); return; }
       cb(songs.map(function (s) {
         return {
@@ -1405,11 +1408,11 @@ function apiSearch(platform, kw, cb) {
    （musicapi.qijieya.cn，已返回 521）被删除，两处调用却没跟着改，
    于是点「搜索」直接抛 ReferenceError: API_BACKUP is not defined，
    结果区永远停在「正在搜索喵…」。形参已无意义，一并去掉。 */
-function trySearch(platform, kw, done) {
+function trySearch(platform, kw, done, limit, offset) {
   /* MusicAPI 内部已经做了多镜像轮询，这里只需要调一次 */
   apiSearch(platform, kw, function (songs, fail) {
     done(songs, !!fail);
-  });
+  }, limit, offset);
 }function resolveUrl(u, cb) {
 cb(u && u.indexOf('http') === 0 ? u : '');
 }
@@ -1576,17 +1579,76 @@ return '<div class="ns-item" data-name="' + esc2(s.name) + '" data-artist="' + e
 '</div>' +
 '</div>';
 }
-function render(songs) {
-if (!songs) {
-resultBox.innerHTML = '<div class="ns-empty">没有找到歌曲喵～换个关键词试试</div>';
-return;
+/* ---------- 搜索结果：相关度排序 + 加载更多 ----------
+   与「音乐盒」页签同一套规则（见 js/music-api.js 的 rankAndFilter）：
+   搜「米津玄师 M87」时先把 M八七 排到最前、滤掉同歌手陪跑；
+   底部给「加载更多」，每次 +20、最多 100，分平台时逐平台续搜。 */
+const NS_STEP = 20;
+const NS_MAX = 100;
+let nsState = null;
+
+function nsRel(list, kw) {
+  if (window.MusicAPI && MusicAPI.rankAndFilter) return MusicAPI.rankAndFilter(list, kw);
+  return { songs: list || [], ranked: list || [], filtered: false, total: (list || []).length, matched: (list || []).length };
 }
-resultBox.innerHTML = songs.map(itemHtml).join('');
-Array.prototype.forEach.call(resultBox.querySelectorAll('.ns-item'), function (el) { bindItem(el); });
+/* 按「平台 + 歌名 + 歌手」去重：同一首歌多个 id 时列表里只留一条 */
+function nsDedupe(list) {
+  const norm = (window.MusicAPI && MusicAPI.normForMatch)
+    ? MusicAPI.normForMatch
+    : function (x) { return String(x || '').toLowerCase(); };
+  const seen = Object.create(null);
+  const out = [];
+  (list || []).forEach(function (s) {
+    if (!s) return;
+    const k = (s.platform || '') + '|' + norm(s.name) + '|' + norm(s.artist);
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push(s);
+  });
+  return out;
 }
-function renderGrouped(groups, anyNetFail) {
+function nsMoreHtml(state) {
+  if (state.loading) return '<button type="button" class="search-more" disabled><i class="fas fa-spinner fa-spin"></i> 正在加载更多…</button>';
+  if (!state.exhausted && state.limit < NS_MAX) {
+    return '<button type="button" class="search-more" data-act="more"><i class="fas fa-chevron-down"></i> 加载更多（已显示 ' + state.shown + ' 首）</button>';
+  }
+  if (state.shown >= NS_STEP) return '<div class="search-note search-note-end">喵～ 已经是全部结果了</div>';
+  return '';
+}
+function nsBind(state) {
+  Array.prototype.forEach.call(resultBox.querySelectorAll('.ns-item'), function (el) { bindItem(el); });
+  const btn = resultBox.querySelector('.search-more[data-act="more"]');
+  if (btn) btn.addEventListener('click', function () { nsLoadMore(state); });
+  const toggleBtn = resultBox.querySelector('[data-act="toggle-all"]');
+  if (toggleBtn) toggleBtn.addEventListener('click', function () {
+    state.showAll = !state.showAll;
+    if (state.groups) renderGrouped(state.groups, state.anyNetFail, state);
+    else render(state);
+  });
+}
+function render(state) {
+  if (!state || !state.songs) {
+    resultBox.innerHTML = '<div class="ns-empty">没有找到歌曲喵～换个关键词试试</div>';
+    return;
+  }
+  const rel = nsRel(state.songs, state.kw);
+  const list = state.showAll ? rel.ranked : rel.songs;
+  state.shown = list.length;
+  let html = list.map(itemHtml).join('');
+  if (rel.filtered) {
+    html += '<div class="search-note"><i class="fas fa-filter"></i>' +
+      (state.showAll ? '共 ' + rel.total + ' 首，已按相关度排序'
+        : '已滤掉 ' + (rel.total - rel.matched) + ' 首同歌手但不匹配的曲目') +
+      '<button type="button" class="search-note-btn" data-act="toggle-all">' +
+      (state.showAll ? '只看匹配结果' : '显示全部 ' + rel.total + ' 首') + '</button></div>';
+  }
+  html += nsMoreHtml(state);
+  resultBox.innerHTML = html;
+  nsBind(state);
+}
+function renderGrouped(groups, anyNetFail, state) {
   let html = '';
-  let total = 0;
+  let total = 0, rawTotal = 0, matchedTotal = 0, filteredAny = false;
   /* 按音源优先级重排后再渲染：B站永远排在最前面 */
   const ordered = groups.filter(function (g) {
     return !!g;
@@ -1594,45 +1656,110 @@ function renderGrouped(groups, anyNetFail) {
     return platformRank(a.id) - platformRank(b.id);
   });
   ordered.forEach(function (g) {
-if (!g.songs || !g.songs.length) return;
-total += g.songs.length;
-html += '<div class="ns-group"><div class="ns-group-title"> ' + esc2(g.name) + '</div>';
-html += g.songs.map(itemHtml).join('');
-html += '</div>';
-});
-if (!total) {
-resultBox.innerHTML = anyNetFail ? '<div class="ns-empty">搜索接口暂时不可用喵～请稍后再试</div>' : '<div class="ns-empty">没有找到歌曲喵～换个关键词试试</div>';
-return;
+    if (!g || !g.songs || !g.songs.length) return;
+    const rel = nsRel(g.songs, state.kw);
+    const list = state.showAll ? rel.ranked : rel.songs;
+    if (!list.length) return;
+    rawTotal += rel.total;
+    matchedTotal += rel.matched;
+    if (rel.filtered) filteredAny = true;
+    total += list.length;
+    html += '<div class="ns-group"><div class="ns-group-title"> ' + esc2(g.name) + '</div>';
+    html += list.map(itemHtml).join('');
+    html += '</div>';
+  });
+  state.shown = total;
+  if (!total) {
+    resultBox.innerHTML = anyNetFail ? '<div class="ns-empty">搜索接口暂时不可用喵～请稍后再试</div>' : '<div class="ns-empty">没有找到歌曲喵～换个关键词试试</div>';
+    return;
+  }
+  if (filteredAny) {
+    html += '<div class="search-note"><i class="fas fa-filter"></i>' +
+      (state.showAll ? '共 ' + rawTotal + ' 首，已按相关度排序'
+        : '各平台已按相关度排序，共滤掉 ' + (rawTotal - matchedTotal) + ' 首不匹配的曲目') +
+      '<button type="button" class="search-note-btn" data-act="toggle-all">' +
+      (state.showAll ? '只看匹配结果' : '显示全部 ' + rawTotal + ' 首') + '</button></div>';
+  }
+  html += nsMoreHtml(state);
+  resultBox.innerHTML = html;
+  nsBind(state);
 }
-resultBox.innerHTML = html;
-Array.prototype.forEach.call(resultBox.querySelectorAll('.ns-item'), function (el) { bindItem(el); });
+function nsSearchOne(state) {
+  resultBox.innerHTML = '<div class="ns-loading">正在搜索喵…</div>';
+  trySearch(state.platform, state.kw, function (songs) {
+    if (nsState !== state) return;
+    if (!songs) {
+      resultBox.innerHTML = '<div class="ns-empty">搜索失败喵～网络或接口问题，稍后再试</div>';
+      return;
+    }
+    state.songs = nsDedupe(songs);
+    state.raw = state.songs.length;
+    state.fetched = songs.length;
+    state.exhausted = songs.length < state.limit;
+    render(state);
+  }, state.limit, 0);
+}
+function nsSearchAll(state, limit, done) {
+  resultBox.innerHTML = '<div class="ns-loading">六个平台同时搜索喵…</div>';
+  /* 按下标占位：六个音源是并发请求、返回顺序随机，
+     原来用 push 会让「谁先回来谁排前面」，同一个关键词每次搜索的分组顺序都不一样。 */
+  const groups = new Array(ALL_PLATFORMS.length);
+  let n = 0;
+  let anyNetFail = false;
+  let anyFull = false;
+  ALL_PLATFORMS.forEach(function (pf, pi) {
+    trySearch(pf[0], state.kw, function (songs, fail) {
+      if (fail) anyNetFail = true;
+      groups[pi] = { id: pf[0], name: pf[1], songs: nsDedupe(songs || []) };
+      if ((songs || []).length >= limit) anyFull = true;
+      n++;
+      if (n === ALL_PLATFORMS.length) {
+        state.groups = groups;
+        state.anyNetFail = anyNetFail;
+        state.raw = groups.reduce(function (a, g) { return a + g.songs.length; }, 0);
+        state.exhausted = !anyFull;
+        if (done) done();
+        else renderGrouped(groups, anyNetFail, state);
+      }
+    }, limit, 0);
+  });
+}
+function nsLoadMore(state) {
+  if (state.loading) return;
+  state.loading = true;
+  if (state.platform === 'all') {
+    const next = Math.min(state.limit + NS_STEP, NS_MAX);
+    nsSearchAll(state, next, function () {
+      state.limit = next;
+      state.loading = false;
+      renderGrouped(state.groups, state.anyNetFail, state);
+    });
+  } else {
+    const offset = state.fetched || 0;
+    render(state);     /* 先把按钮切成「正在加载…」 */
+    trySearch(state.platform, state.kw, function (songs) {
+      const rawList = songs || [];
+      const before = state.songs.length;
+      state.songs = nsDedupe(state.songs.concat(nsDedupe(rawList)));
+      state.raw = state.songs.length;
+      state.fetched = offset + rawList.length;
+      state.exhausted = (rawList.length < NS_STEP) || (state.songs.length === before) || (state.fetched >= NS_MAX);
+      state.loading = false;
+      render(state);
+    }, NS_STEP, offset);
+  }
 }
 function doSearch() {
   const kw = searchBox.value.trim();
   if (!kw) { resultBox.innerHTML = '<div class="ns-empty">输入歌名或歌手喵～</div>'; return; }
   const platform = platformSel ? platformSel.value : 'netease';
-  if (platform === 'all') {
-resultBox.innerHTML = '<div class="ns-loading">六个平台同时搜索喵…</div>';
-/* 按下标占位：六个音源是并发请求、返回顺序随机，
-   原来用 push 会让「谁先回来谁排前面」，同一个关键词每次搜索的分组顺序都不一样。 */
-  const groups = new Array(ALL_PLATFORMS.length);
-  let done = 0;
-  let anyNetFail = false;
-  ALL_PLATFORMS.forEach(function (pf, pi) {
-trySearch(pf[0], kw, function (songs, fail) {
-if (fail) anyNetFail = true;
-groups[pi] = { id: pf[0], name: pf[1], songs: songs };
-done++;
-if (done === ALL_PLATFORMS.length) renderGrouped(groups, anyNetFail);
-});
-});
-} else {
-resultBox.innerHTML = '<div class="ns-loading">正在搜索喵…</div>';
-trySearch(platform, kw, function (songs) {
-if (songs) render(songs);
-else resultBox.innerHTML = '<div class="ns-empty">搜索失败喵～网络或接口问题，稍后再试</div>';
-});
-}
+  const state = {
+    kw: kw, platform: platform, limit: NS_STEP, fetched: 0, songs: [], groups: null,
+    raw: 0, shown: 0, loading: false, exhausted: false, showAll: false, anyNetFail: false
+  };
+  nsState = state;
+  if (platform === 'all') nsSearchAll(state, state.limit);
+  else nsSearchOne(state);
 }
 if (searchBtn) searchBtn.addEventListener('click', doSearch);
 searchBox.addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
@@ -5734,22 +5861,27 @@ lrc: s.lrc || s.lyric || '',
 duration: s.duration || 0
 };
 }
-function apiSearch(api, platform, kw, cb) {
-  /* 统一走 js/music-api.js：网易云走自建网关（带 id/封面/专辑），其余平台走 Meting 多镜像 */
+function mapSongFromApi(s) {
+  return {
+    platform: s.platform, id: s.id || "", name: s.name, artist: s.artist,
+    url: s.url || "", pic: s.cover || "", duration: s.duration || 0, lrc: s.lrc || ""
+  };
+}
+function apiSearch(api, platform, kw, cb, limit) {
+  /* 统一走 js/music-api.js：网易云走自建网关（带 id/封面/专辑 + 支持 limit/offset），
+     其余平台走 Meting 多镜像。用 searchPage 而不是 searchOne，是为了让
+     「加载更多」的 offset 和第一页走同一条数据源，不会两页排序对不上。 */
   if (!window.MusicAPI) { cb(null, true); return; }
-  MusicAPI.searchOne(platform, kw, { limit: 20 })
-    .then(function (songs) {
+  const req = MusicAPI.searchPage
+    ? MusicAPI.searchPage(platform, kw, { limit: limit || 20, offset: 0 })
+    : MusicAPI.searchOne(platform, kw, { limit: limit || 20 });
+  req.then(function (songs) {
       if (!songs || !songs.length) { cb(null); return; }
-      cb(songs.map(function (s) {
-        return {
-          platform: s.platform, id: s.id || "", name: s.name, artist: s.artist,
-          url: s.url || "", pic: s.cover || "", duration: s.duration || 0, lrc: s.lrc || ""
-        };
-      }));
+      cb(songs.map(mapSongFromApi));
     })
     .catch(function () { cb(null, true); });
 }
-function trySearch(apis, i, platform, kw, done) {
+function trySearch(apis, i, platform, kw, done, limit) {
   let netFail = false;
   (function step(n) {
 if (n >= apis.length) return done(null, netFail);
@@ -5757,7 +5889,7 @@ apiSearch(apis[n], platform, kw, function (songs, fail) {
 if (fail) netFail = true;
 if (songs && songs.length) return done(songs);
 step(n + 1);
-});
+}, limit);
 })(i);
 }
 /* 音源优先级：**网易云最高**，B站其次。
@@ -5767,17 +5899,18 @@ step(n + 1);
    既不丢覆盖率又保证网易云优先。 */
   const PO_PLATFORM_ORDER = ['netease', 'bilibili', 'tencent', 'kugou', 'kuwo', 'migu', 'audius', 'ximalaya'];
 
-  function searchByPriority(kw, cb) {
+  /* 依次试平台，直到某个平台返回结果；带回命中的平台名，供「加载更多」续搜 */
+  function searchByPriority(kw, cb, limit) {
   let i = 0;
   let netFail = false;
   (function step() {
-if (i >= PO_PLATFORM_ORDER.length) return cb(null, netFail);
+if (i >= PO_PLATFORM_ORDER.length) return cb(null, netFail, null);
   const pf = PO_PLATFORM_ORDER[i++];
   trySearch([PO_API, PO_BACKUP], 0, pf, kw, function (songs, fail) {
 if (fail) netFail = true;
-if (songs && songs.length) return cb(songs, netFail);
+if (songs && songs.length) return cb(songs, netFail, pf);
 step();
-});
+}, limit);
 })();
 }
 function addToPlaylist(song) {
@@ -5868,68 +6001,197 @@ try { localStorage.removeItem(SEARCH_HIST_KEY); } catch (e) {}
 resEl.innerHTML = '';
 });
 }
+/* ---------------- 搜索结果：相关性排序 + 加载更多 ----------------
+   原来这里一次只拉 20 条、按上游原顺序平铺，于是：
+     · 搜「米津玄师 M87」时 M八七 可能排在很后面，前面全是同歌手的其它歌；
+     · 20 条之后没有任何入口，想看更多只能干瞪眼。
+   现在：先按相关度排序、滤掉「同歌手但不匹配」的陪跑结果，底部给
+   「加载更多」（每次 +20，最多 100）。上游对数字写法不敏感时会在
+   「一条歌名都没命中」的情况下自动换写法再搜一次（M87 → M八七）。 */
+const PO_STEP = 20;
+const PO_MAX = 100;
+
+function songKeyOf(s) {
+  /* 优先按「平台 + 歌名 + 歌手」去重：同一首歌在网易云常有多个 id
+     （单曲 / 专辑版 / 重制版），按 id 去不掉，列表里会重复出现。 */
+  const norm = (window.MusicAPI && MusicAPI.normForMatch)
+    ? MusicAPI.normForMatch
+    : function (x) { return String(x || '').toLowerCase(); };
+  const nm = norm(s.name);
+  const ar = norm(s.artist);
+  if (nm || ar) return (s.platform || '') + '|' + nm + '|' + ar;
+  return (s.platform || '') + '|id:' + (s.id || '');
+}
+function dedupeSongs(list) {
+  const seen = Object.create(null);
+  const out = [];
+  (list || []).forEach(function (s) {
+    if (!s) return;
+    const k = songKeyOf(s);
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push(s);
+  });
+  return out;
+}
+function relevanceOf(list, kw) {
+  if (window.MusicAPI && MusicAPI.rankAndFilter) return MusicAPI.rankAndFilter(list, kw);
+  return { songs: list, ranked: list, filtered: false, total: list.length, matched: list.length };
+}
+/* 一条歌名都没命中时，换数字/中文数字写法再搜一次（M87 ↔ M八七） */
+function searchWithVariants(state) {
+  const r = relevanceOf(state.songs, state.kw);
+  if (r.filtered) return Promise.resolve();
+  const vs = (window.MusicAPI && MusicAPI.queryVariants) ? MusicAPI.queryVariants(state.kw).slice(1) : [];
+  if (!vs.length) return Promise.resolve();
+  return MusicAPI.searchOne(state.platform, vs[0], { limit: state.limit })
+    .then(function (more) {
+      if (!more || !more.length) return;
+      state.songs = dedupeSongs(state.songs.concat(more.map(mapSongFromApi)));
+      state.raw = state.songs.length;
+    })
+    .catch(function () {});
+}
+function bindPoItems(results) {
+  Array.prototype.forEach.call(results.querySelectorAll('.po-play, .po-card-play'), function (btn) {
+    btn.addEventListener('click', function () {
+      const el = btn.closest('.po-item, .po-card');
+      if (!el) return;
+      const d = JSON.parse(el.dataset.i);
+      addToPlaylist({ name: d.name, artist: d.artist, url: d.url });
+      if (window.LyricHelper && typeof lyricBox !== 'undefined' && lyricBox) {
+        if (window.loadLyrics) window.loadLyrics(d); else LyricHelper.show(d.lrc, audio, lyricBox);
+      }
+    });
+  });
+  Array.prototype.forEach.call(results.querySelectorAll('.po-dl, .po-card-dl'), function (btn) {
+    btn.addEventListener('click', function () {
+      const el = btn.closest('.po-item, .po-card');
+      if (!el) return;
+      const d = JSON.parse(el.dataset.i);
+      downloadSong4(d.url, d.name, d.artist, d);
+    });
+  });
+}
+function poRender(state) {
+  const results = state.results;
+  if (!results) return;
+  const isCards = state.isCards;
+  const rel = relevanceOf(state.songs, state.kw);
+  const list = state.showAll ? rel.ranked : rel.songs;
+
+  function itemHtml(s) {
+    const payload = esc4(JSON.stringify({ name: s.name, artist: s.artist, url: s.url, lrc: s.lrc, id: s.id, platform: s.platform }));
+    const cover = s.pic
+      ? '<img src="' + esc4(s.pic) + '" onerror="this.remove()"><i class="fas fa-music"></i>'
+      : '<i class="fas fa-music"></i>';
+    if (isCards) {
+      return '<div class="po-card" data-i="' + payload + '">' +
+        '<div class="po-card-cover">' + cover + '</div>' +
+        '<div class="po-card-info"><div class="po-card-name">' + esc4(s.name) + '</div>' +
+        '<div class="po-card-artist">' + esc4(s.artist) + '</div></div>' +
+        '<div class="po-card-actions">' +
+        '<button class="po-card-dl" title="下载"><i class="fas fa-download"></i></button>' +
+        '<button class="po-card-play" title="播放"><i class="fas fa-play"></i></button>' +
+        '</div></div>';
+    }
+    return '<div class="po-item" data-i="' + payload + '">' +
+      '<div class="po-cover">' + cover + '</div>' +
+      '<div class="po-info"><div class="po-name">' + esc4(s.name) + '</div>' +
+      '<div class="po-artist">' + esc4(s.artist) + '</div></div>' +
+      '<div class="po-dur">' + fmt4(s.duration) + '</div>' +
+      '<div class="po-actions">' +
+      '<button class="po-dl" title="下载"><i class="fas fa-download"></i></button>' +
+      '<button class="po-play" title="播放"><i class="fas fa-play"></i></button>' +
+      '</div></div>';
+  }
+
+  let title = ' 在线搜到 ' + state.raw + ' 首';
+  if (state.showAll && rel.filtered) title += '（全部结果，按相关度排序）';
+  else if (!state.showAll && rel.filtered) title += '，其中 ' + rel.matched + ' 首匹配「' + esc4(state.kw) + '」';
+  else title += '（点击播放' + (isCards ? '/下载' : '会加进歌单') + '）';
+
+  let html = '<div class="po-group-title">' + title + '</div>' + list.map(itemHtml).join('');
+
+  if (rel.filtered) {
+    html += '<div class="search-note"><i class="fas fa-filter"></i>' +
+      (state.showAll
+        ? '共 ' + state.raw + ' 首，已按相关度排序'
+        : '已滤掉 ' + (rel.total - rel.matched) + ' 首同歌手但不匹配的曲目') +
+      '<button type="button" class="search-note-btn" data-act="toggle-all">' +
+      (state.showAll ? '只看匹配结果' : '显示全部 ' + state.raw + ' 首') + '</button></div>';
+  }
+  if (state.loading) {
+    html += '<button type="button" class="search-more" disabled><i class="fas fa-spinner fa-spin"></i> 正在加载更多…</button>';
+  } else if (!state.exhausted && (state.fetched || 0) < PO_MAX) {
+    html += '<button type="button" class="search-more" data-act="more"><i class="fas fa-chevron-down"></i> 加载更多（已显示 ' + state.raw + ' 首）</button>';
+  } else if (state.raw >= PO_STEP) {
+    html += '<div class="search-note search-note-end">喵～ 已经是全部结果了</div>';
+  }
+
+  results.innerHTML = html;
+  bindPoItems(results);
+  const moreBtn = results.querySelector('.search-more[data-act="more"]');
+  if (moreBtn) moreBtn.addEventListener('click', function () { poLoadMore(state); });
+  const toggleBtn = results.querySelector('[data-act="toggle-all"]');
+  if (toggleBtn) toggleBtn.addEventListener('click', function () {
+    state.showAll = !state.showAll;
+    poRender(state);
+  });
+}
+function poLoadMore(state) {
+  if (state.loading || !state.platform) return;
+  state.loading = true;
+  poRender(state);
+  /* 网易云走网关的 offset 分页（Meting 镜像不支持 offset）；
+     其他平台由 searchPage 退化成「扩大 limit 重搜」，再按歌名去重合并。 */
+  const offset = state.fetched || 0;
+  MusicAPI.searchPage(state.platform, state.kw, { limit: PO_STEP, offset: offset })
+    .then(function (more) {
+      const list = (more || []).map(mapSongFromApi);
+      const before = state.songs.length;
+      state.songs = dedupeSongs(state.songs.concat(list));
+      state.raw = state.songs.length;
+      state.fetched = offset + list.length;
+      state.loading = false;
+      state.exhausted = (list.length < PO_STEP) || (state.songs.length === before) || (state.fetched >= PO_MAX);
+      poRender(state);
+    })
+    .catch(function () {
+      state.loading = false;
+      state.exhausted = true;
+      if (typeof showMsg === 'function') showMsg('加载更多失败喵～稍后再试');
+      poRender(state);
+    });
+}
 function doSearch(kw, input, results, isCards) {
-  const q = kw.trim();
+  const q = String(kw || '').trim();
   if (!q) { results.innerHTML = '<div class="po-empty">输入歌名或歌手喵～</div>'; return; }
 saveSearchHist(q);
+  const state = {
+    kw: q, results: results, isCards: !!isCards, platform: 'netease',
+    limit: PO_STEP, fetched: 0, songs: [], raw: 0, loading: false, exhausted: false, showAll: false
+  };
+  results.__searchState = state;
 results.innerHTML = '<div class="po-loading">正在搜索喵…</div>';
-searchByPriority(q, function (songs, netFail) {
+searchByPriority(q, function (songs, netFail, platform) {
+  if (results.__searchState !== state) return;   /* 期间又搜了新词，丢弃旧结果 */
 if (!songs || !songs.length) {
 results.innerHTML = netFail ? '<div class="po-empty">搜索接口暂时不可用喵～请稍后再试</div>' : '<div class="po-empty">没搜到喵～换个关键词试试</div>';
 return;
 }
-if (isCards) {
-var html = '';
-songs.forEach(function (s) {
-html += '<div class="po-card" data-i="' + esc4(JSON.stringify({ name: s.name, artist: s.artist, url: s.url, lrc: s.lrc, id: s.id, platform: s.platform })) + '">' +
-'<div class="po-card-cover">' + (s.pic ? '<img src="' + esc4(s.pic) + '" onerror="this.remove()"><i class="fas fa-music"></i>' : '<i class="fas fa-music"></i>') + '</div>' +
-'<div class="po-card-info">' +
-'<div class="po-card-name">' + esc4(s.name) + '</div>' +
-'<div class="po-card-artist">' + esc4(s.artist) + '</div>' +
-'</div>' +
-'<div class="po-card-actions">' +
-'<button class="po-card-dl" title="下载"><i class="fas fa-download"></i></button>' +
-'<button class="po-card-play" title="播放"><i class="fas fa-play"></i></button>' +
-'</div></div>';
-});
-results.innerHTML = '<div class="po-group-title"> 在线搜到 ' + songs.length + ' 首（点击播放/下载）</div>' + html;
-Array.prototype.forEach.call(results.querySelectorAll('.po-card'), function (el) {
-el.querySelector('.po-card-play').addEventListener('click', function () {
-  const d = JSON.parse(el.dataset.i);
-  addToPlaylist({ name: d.name, artist: d.artist, url: d.url });
-if (window.LyricHelper && typeof lyricBox !== 'undefined' && lyricBox) if (window.loadLyrics) window.loadLyrics(d); else LyricHelper.show(d.lrc, audio, lyricBox);
-});
-el.querySelector('.po-card-dl').addEventListener('click', function () {
-  const d = JSON.parse(el.dataset.i);
-  downloadSong4(d.url, d.name, d.artist, d);
-});
-});
-} else {
-var html = '';
-songs.forEach(function (s) {
-html += '<div class="po-item" data-i="' + esc4(JSON.stringify({ name: s.name, artist: s.artist, url: s.url, lrc: s.lrc, id: s.id, platform: s.platform })) + '">' +
-'<div class="po-cover">' + (s.pic ? '<img src="' + esc4(s.pic) + '" onerror="this.remove()"><i class="fas fa-music"></i>' : '<i class="fas fa-music"></i>') + '</div>' +
-'<div class="po-info"><div class="po-name">' + esc4(s.name) + '</div><div class="po-artist">' + esc4(s.artist) + '</div></div>' +
-'<div class="po-dur">' + fmt4(s.duration) + '</div>' +
-'<div class="po-actions">' +
-'<button class="po-dl" title="下载"><i class="fas fa-download"></i></button>' +
-'<button class="po-play" title="播放"><i class="fas fa-play"></i></button>' +
-'</div></div>';
-});
-results.innerHTML = '<div class="po-group-title"> 在线搜到 ' + songs.length + ' 首（点击播放会加进歌单）</div>' + html;
-Array.prototype.forEach.call(results.querySelectorAll('.po-item'), function (el) {
-el.querySelector('.po-play').addEventListener('click', function () {
-  const d = JSON.parse(el.dataset.i);
-  addToPlaylist({ name: d.name, artist: d.artist, url: d.url });
-if (window.LyricHelper && typeof lyricBox !== 'undefined' && lyricBox) if (window.loadLyrics) window.loadLyrics(d); else LyricHelper.show(d.lrc, audio, lyricBox);
-});
-el.querySelector('.po-dl').addEventListener('click', function () {
-  const d = JSON.parse(el.dataset.i);
-  downloadSong4(d.url, d.name, d.artist, d);
-});
-});
-}
-});
+    state.platform = platform || 'netease';
+    state.songs = dedupeSongs(songs);
+    state.raw = state.songs.length;
+    state.fetched = songs.length;
+    /* 用「上游返回条数」判断是否到底，不能用去重后的条数：
+       20 条里可能有重复歌曲，去重后 16 条不代表上游已经给完了。 */
+    state.exhausted = songs.length < state.limit;
+    searchWithVariants(state).then(function () {
+      if (results.__searchState !== state) return;
+      poRender(state);
+    });
+  }, state.limit);
 }
 
   const in1 = document.getElementById('po-search');

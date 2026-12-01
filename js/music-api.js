@@ -672,6 +672,34 @@ if (platform === 'kuwo') {
     });
   };
 
+  /* 搜索分页。网易云走网关的 limit/offset（Meting 系镜像**不支持 offset**，
+     只会把整段重搜一遍，所以「加载更多」必须换这条）；其他平台上游没有分页，
+     退化成「扩大 limit 重搜」，由调用方按歌名去重合并。
+     网关失败（机房 IP 被网易云风控 ≈ 502）时回落到 searchIt.one，
+     保证分页坏掉也不影响第一页。 */
+  function searchPage(platform, keywords, opts) {
+    opts = opts || {};
+    const limit = Math.max(1, Math.min(Number(opts.limit) || 20, 100));
+    const offset = Math.max(0, Number(opts.offset) || 0);
+    if (platform === 'netease') {
+      const key = cacheKey(['page', platform, keywords, limit, offset]);
+      return cached(key, 300, function () {
+        return gateway('/api/search', { keywords: keywords, limit: limit, offset: offset })
+          .then(function (d) {
+            const arr = Array.isArray(d) ? d : ((d && d.songs) || []);
+            const songs = arr.map(fromGateway).filter(function (s) {
+              return s && (s.name || s.id);
+            });
+            if (!songs.length) throw new Error('网关搜索为空');
+            return songs;
+          });
+      }).catch(function () {
+        return searchIt.one(platform, keywords, { limit: Math.min(limit + offset, 100) });
+      });
+    }
+    return searchIt.one(platform, keywords, { limit: Math.min(limit + offset, 100) });
+  }
+
   function search(keywords, opts) {
     opts = opts || {};
     const platform = opts.platform || 'netease';
@@ -1030,6 +1058,187 @@ if (platform === 'kuwo') {
     });
   }
 
+  // ---------------------------------------------------------- 搜索相关性
+
+  /* 搜「米津玄师 M87」时，上游会把整段当关键词：歌名 M八七 可能排在第 19 位，
+     前面全是同歌手但完全不相干的歌（Lemon / LOSER…）。这里纯前端做三件事，
+     不改任何上游接口：
+       1) 归一化：全角→半角、大小写、去标点空格、中文数字↔阿拉伯数字，
+          让 M87 与 M八七、８７ 与 87 能互相匹配；
+       2) 给每首歌算「歌名命中 / 歌手命中」两档分并排序；
+       3) 只要有一首歌名命中，就只保留歌名命中的结果（去掉同歌手陪跑），
+          否则原样保留（比如只搜歌手名时，他的歌都算相关）。
+     附带 queryVariants()：数字与中文数字互换，供调用方在「一条歌名都没命中」
+     时换一种写法再搜一次（M87 → M八七）。 */
+
+  const CN_DIGIT = {
+    '零': '0', '〇': '0', '一': '1', '二': '2', '两': '2', '三': '3',
+    '四': '4', '五': '5', '六': '6', '七': '7', '八': '8', '九': '9'
+  };
+
+  function toHalfWidth(s) {
+    return String(s || '')
+        .replace(/[\uFF01-\uFF5E]/g, function (ch) {
+          return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+        })
+        .replace(/\u3000/g, ' ');
+  }
+
+  /* 中文数字 → 阿拉伯数字。只处理 0-99 的常见写法
+     （八七 → 87、八十七 → 87、十七 → 17、二十 → 20），
+     更大的数在歌名里基本不出现，硬做反而容易误伤。 */
+  function cnNumToAscii(s) {
+    return String(s || '').replace(/[零〇一二两三四五六七八九十]{2,}|[零〇一二两三四五六七八九]/g, function (m) {
+      if (m === '十') return '10';
+      if (m.indexOf('十') >= 0) {
+        const parts = m.split('十');
+        const tens = parts[0] ? (CN_DIGIT[parts[0]] || '') : '1';
+        const ones = parts[1] ? (CN_DIGIT[parts[1]] || '') : '0';
+        if (tens === '' || ones === '') return m;
+        return tens + ones;
+      }
+      let out = '';
+      for (let i = 0; i < m.length; i++) {
+        const d = CN_DIGIT[m[i]];
+        if (d === undefined) return m;
+        out += d;
+      }
+      return out;
+    });
+  }
+
+  const MATCH_STRIP = /[\s\-_()（）\[\]【】·、,，.。!！?？'"“”‘’~～:：;；/\\|&+*#@%^=]/g;
+
+  /** 归一化到「只保留字母/数字/假名/汉字」的比对串 */
+  function normForMatch(s) {
+    let t = toHalfWidth(s).toLowerCase();
+    t = cnNumToAscii(t);
+    t = t.replace(MATCH_STRIP, '');
+    return t;
+  }
+
+  /** 查询切词：空格/逗号/斜杠都算分隔符 */
+  function queryTokens(q) {
+    return String(q || '').split(/[\s,，、/|]+/).map(normForMatch).filter(function (t) {
+      return t.length > 0;
+    });
+  }
+
+  /** 单曲打分：歌名命中(>=85) > 歌手命中(60) > 0 */
+  function scoreAgainst(song, q) {
+    const name = normForMatch(song && song.name);
+    const artist = normForMatch(song && song.artist);
+    const qn = normForMatch(q);
+    let titleHit = 0, artistHit = 0;
+    if (!qn) return { titleHit: 0, artistHit: 0 };
+
+    function hitTitle(t) {
+      if (!t || !name) return;
+      if (name === t) titleHit = Math.max(titleHit, 100);
+      else if (name.indexOf(t) >= 0 || t.indexOf(name) >= 0) titleHit = Math.max(titleHit, 85);
+    }
+
+    hitTitle(qn);
+    queryTokens(q).forEach(function (t) {
+      hitTitle(t);
+      if (artist && t && artist.indexOf(t) >= 0) artistHit = Math.max(artistHit, 60);
+    });
+    /* 无空格查询（米津玄师m87）：把结果里的歌手名从查询里剥掉，剩下当歌名再匹配 */
+    if (!titleHit && qn) {
+      const names = String((song && song.artist) || '').split(/\s*[/&、,，]\s*/);
+      for (let i = 0; i < names.length; i++) {
+        const a = normForMatch(names[i]);
+        if (a && a.length >= 2 && qn.indexOf(a) === 0) {
+          const rest = qn.slice(a.length);
+          if (rest && name && (name.indexOf(rest) >= 0 || rest.indexOf(name) >= 0)) {
+            titleHit = Math.max(titleHit, 85);
+            break;
+          }
+        }
+      }
+    }
+    return { titleHit: titleHit, artistHit: artistHit };
+  }
+
+  /* 排序 + 过滤。返回：
+       songs    —— 要展示的列表（有「明确的歌名词」时只剩命中的；否则=ranked）
+       ranked   —— 全部结果按相关度排好序（「显示全部」/按歌名搜索时用）
+       filtered —— 是否发生了过滤
+       total    —— 原始条数
+       matched  —— 歌名命中条数
+     什么时候**不**过滤：查询本身就是歌手名。
+     例如搜「周杰伦」，结果里偶尔会有「周杰伦“稻香”Pop Type Beat」这种
+     歌名里带歌手的曲目 —— 如果只看「有歌名命中」就过滤，会把真正的周杰伦
+     歌曲全删掉、只剩一堆 remix。所以先判断查询词在结果里扮演的是
+     「歌手」还是「歌名」：单词语查询命中多数结果的歌手时按歌手处理，
+     多词查询要求至少有一个词只命中歌名、另一个词命中歌手。 */
+  function rankAndFilter(songs, q) {
+    const list = Array.isArray(songs) ? songs : [];
+    const scored = list.map(function (s, i) {
+      const sc = scoreAgainst(s, q);
+      return { s: s, i: i, t: sc.titleHit, a: sc.artistHit };
+    });
+    scored.sort(function (x, y) {
+      if (y.t !== x.t) return y.t - x.t;
+      if (y.a !== x.a) return y.a - x.a;
+      return x.i - y.i;
+    });
+    const ranked = scored.map(function (x) { return x.s; });
+    const matchedList = scored.filter(function (x) { return x.t >= 85; });
+
+    /* 每个查询词在结果里分别命中歌名 / 歌手多少次 */
+    const tokens = queryTokens(q);
+    const stat = tokens.map(function (t) { return { t: t, title: 0, artist: 0 }; });
+    stat.forEach(function (st) {
+      list.forEach(function (s) {
+        if (normForMatch(s && s.name).indexOf(st.t) >= 0) st.title++;
+        if (normForMatch(s && s.artist).indexOf(st.t) >= 0) st.artist++;
+      });
+    });
+    const hasTitleToken = stat.some(function (st) { return st.title > 0; });
+    const artistOnly = stat.length > 0 && stat.every(function (st) { return st.artist > 0 && st.title === 0; });
+    /* 单词查询且命中过半结果的歌手 —— 当成「按歌手搜」，不过滤也不重排 */
+    const singleArtist = (tokens.length === 1 && stat[0].artist > 0 &&
+        stat[0].artist >= Math.max(1, Math.ceil(list.length / 2)));
+    const doFilter = hasTitleToken && !artistOnly && !singleArtist && matchedList.length > 0;
+
+    let out;
+    if (doFilter) out = matchedList.map(function (x) { return x.s; });
+    else if (artistOnly || singleArtist) out = list.slice();   /* 按歌手搜：保持上游原顺序 */
+    else out = ranked;
+
+    return {
+      songs: out,
+      ranked: ranked,
+      filtered: doFilter,
+      total: list.length,
+      matched: matchedList.length
+    };
+  }
+
+  /** 上游搜索查询变体：阿拉伯数字 ↔ 中文数字（M87 ↔ M八七、305 ↔ 三〇五） */
+  function queryVariants(q) {
+    const out = [];
+    const seen = Object.create(null);
+    function push(x) {
+      x = String(x == null ? '' : x).trim();
+      if (x && !seen[x]) { seen[x] = 1; out.push(x); }
+    }
+    push(q);
+    const raw = String(q == null ? '' : q);
+    /* 阿拉伯数字 → 中文数字（逐位：87 → 八七） */
+    push(raw.replace(/\d+/g, function (n) {
+      const map = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+      return n.split('').map(function (d) { return map[Number(d)] || d; }).join('');
+    }));
+    /* 中文数字 → 阿拉伯数字（八七 → 87、八十七 → 87） */
+    push(raw.replace(/[零〇一二两三四五六七八九十]{2,}/g, function (m) {
+      const v = cnNumToAscii(m);
+      return v === m ? m : v;
+    }));
+    return out;
+  }
+
   // ---------------------------------------------------------- 导出
 
   global.MusicAPI = {
@@ -1044,6 +1253,7 @@ if (platform === 'kuwo') {
     fromItunes: fromItunes,
 
     search: search,
+    searchPage: searchPage,
     searchOne: searchIt.one,
     searchMulti: searchIt.multi,
     viaAudius: viaAudius,
@@ -1070,6 +1280,11 @@ if (platform === 'kuwo') {
     formatTime: formatTime,
     escapeHtml: escapeHtml,
     fingerprint: fingerprint,
+
+    /* 搜索相关性（见上方「搜索相关性」一节）：前端排序 + 过滤 + 数字写法变体 */
+    rankAndFilter: rankAndFilter,
+    queryVariants: queryVariants,
+    normForMatch: normForMatch,
     clearCache: function () {
       try {
         Object.keys(localStorage)
