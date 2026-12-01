@@ -1109,9 +1109,31 @@ if (platform === 'kuwo') {
 
   const MATCH_STRIP = /[\s\-_()（）\[\]【】·、,，.。!！?？'"“”‘’~～:：;；/\\|&+*#@%^=]/g;
 
+  /* 常见繁体字 → 简体字。只用于「比对」：网易云的日文歌手常写「米津玄師」，
+     用户输入简体「米津玄师」时，不统一就永远匹配不上歌手字段。 */
+  const TRAD2SIMP = {
+    '師': '师', '樂': '乐', '團': '团', '國': '国', '學': '学', '灣': '湾', '點': '点',
+    '與': '与', '為': '为', '會': '会', '來': '来', '時': '时', '實': '实', '現': '现',
+    '們': '们', '這': '这', '說': '说', '後': '后', '髮': '发', '發': '发', '於': '于',
+    '對': '对', '開': '开', '關': '关', '覺': '觉', '際': '际', '聲': '声', '華': '华',
+    '語': '语', '風': '风', '雲': '云', '龍': '龙', '愛': '爱', '夢': '梦', '樣': '样',
+    '麼': '么', '戀': '恋', '鏡': '镜', '緣': '缘', '見': '见', '讓': '让', '還': '还',
+    '間': '间', '聽': '听', '種': '种', '誰': '谁', '嗎': '吗', '過': '过', '從': '从',
+    '願': '愿', '飛': '飞', '東': '东', '馬': '马', '鳥': '鸟', '魚': '鱼', '書': '书',
+    '寫': '写', '讀': '读', '電': '电', '話': '话', '機': '机', '長': '长', '門': '门',
+    '紅': '红', '綠': '绿', '藍': '蓝', '黃': '黄', '歲': '岁', '憶': '忆', '記': '记'
+  };
+  const TRAD_RE = new RegExp('[' + Object.keys(TRAD2SIMP).join('') + ']', 'g');
+
+  function trad2Simp(s) {
+    return String(s || '').replace(TRAD_RE, function (ch) {
+      return TRAD2SIMP[ch] || ch;
+    });
+  }
+
   /** 归一化到「只保留字母/数字/假名/汉字」的比对串 */
   function normForMatch(s) {
-    let t = toHalfWidth(s).toLowerCase();
+    let t = trad2Simp(toHalfWidth(s)).toLowerCase();
     t = cnNumToAscii(t);
     t = t.replace(MATCH_STRIP, '');
     return t;
@@ -1202,8 +1224,16 @@ if (platform === 'kuwo') {
         stat[0].artist >= Math.max(1, Math.ceil(list.length / 2)));
     const doFilter = hasTitleToken && !artistOnly && !singleArtist && matchedList.length > 0;
 
+    /* 混合查询（歌手 + 歌名）优先要求「两边都命中」：
+       搜「米津玄师 M87」时，别的歌手恰好也叫 M87 的歌不该混进来。
+       一条都命中不了（典型是翻唱/合辑，歌手字段不同）再退到只看歌名。 */
+    const both = (tokens.length >= 2)
+        ? scored.filter(function (x) { return x.t >= 85 && x.a > 0; })
+        : [];
+    const picked = doFilter ? (both.length ? both : matchedList) : null;
+
     let out;
-    if (doFilter) out = matchedList.map(function (x) { return x.s; });
+    if (doFilter) out = picked.map(function (x) { return x.s; });
     else if (artistOnly || singleArtist) out = list.slice();   /* 按歌手搜：保持上游原顺序 */
     else out = ranked;
 
@@ -1212,7 +1242,8 @@ if (platform === 'kuwo') {
       ranked: ranked,
       filtered: doFilter,
       total: list.length,
-      matched: matchedList.length
+      matched: picked ? picked.length : matchedList.length,
+      exact: both.length > 0
     };
   }
 

@@ -1638,7 +1638,7 @@ function render(state) {
   if (rel.filtered) {
     html += '<div class="search-note"><i class="fas fa-filter"></i>' +
       (state.showAll ? '共 ' + rel.total + ' 首，已按相关度排序'
-        : '已滤掉 ' + (rel.total - rel.matched) + ' 首同歌手但不匹配的曲目') +
+        : '已滤掉 ' + (rel.total - rel.matched) + ' 首不相关的结果') +
       '<button type="button" class="search-note-btn" data-act="toggle-all">' +
       (state.showAll ? '只看匹配结果' : '显示全部 ' + rel.total + ' 首') + '</button></div>';
   }
@@ -1676,7 +1676,7 @@ function renderGrouped(groups, anyNetFail, state) {
   if (filteredAny) {
     html += '<div class="search-note"><i class="fas fa-filter"></i>' +
       (state.showAll ? '共 ' + rawTotal + ' 首，已按相关度排序'
-        : '各平台已按相关度排序，共滤掉 ' + (rawTotal - matchedTotal) + ' 首不匹配的曲目') +
+        : '各平台已按相关度排序，共滤掉 ' + (rawTotal - matchedTotal) + ' 首不相关的结果') +
       '<button type="button" class="search-note-btn" data-act="toggle-all">' +
       (state.showAll ? '只看匹配结果' : '显示全部 ' + rawTotal + ' 首') + '</button></div>';
   }
@@ -6117,7 +6117,7 @@ function poRender(state) {
     html += '<div class="search-note"><i class="fas fa-filter"></i>' +
       (state.showAll
         ? '共 ' + state.raw + ' 首，已按相关度排序'
-        : '已滤掉 ' + (rel.total - rel.matched) + ' 首同歌手但不匹配的曲目') +
+        : '已滤掉 ' + (rel.total - rel.matched) + ' 首不相关的结果') +
       '<button type="button" class="search-note-btn" data-act="toggle-all">' +
       (state.showAll ? '只看匹配结果' : '显示全部 ' + state.raw + ' 首') + '</button></div>';
   }
