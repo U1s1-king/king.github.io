@@ -471,7 +471,17 @@ const api = {
     const body = await withCache(key, CACHE_TTL.search, async function () {
       /* 风控是概率性的，重试 3 次基本都能过；仍失败则抛错，绝不把假空结果写进缓存 */
       return await withRetry(async function () {
-        const res = await weapiPost('/search/get', { s: keywords, type, limit, offset, csrf_token: '', realIP: SEARCH_REAL_IP }, { 'X-Real-IP': SEARCH_REAL_IP })
+        /* 2026-12-01：老接口 `/weapi/search/get` 在 Cloudflare 出口上开始返回
+           **一串和关键词无关的数字歌名**（搜「周杰伦」返回「30」，搜「a」返回
+           「97」——像是把关键词的字符码当成了查询词），本机同一个请求却正常。
+           换成网易云新版搜索接口 `/weapi/cloudsearch/pc`：返回结构同样是
+           result.songs + result.songCount，歌曲字段是 ar/al/dt（normSong 已经兼容）。
+
+           ⚠️ 这条是线上搜索的主链路，改完必须回归：
+             /api/search?keywords=米津玄师 M87 → 首条应为 M八七 */
+        const res = await weapiPost('/cloudsearch/pc', {
+          s: keywords, type, limit, offset, total: true, csrf_token: '', realIP: SEARCH_REAL_IP,
+        }, { 'X-Real-IP': SEARCH_REAL_IP })
         return assertUpstream(await readJson(res), '搜索')
       }, 3)
     })
