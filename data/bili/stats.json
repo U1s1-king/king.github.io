@@ -12,7 +12,7 @@
     "attention": 86
   },
   "online": {
-    "total": 471896
+    "total": 115782
   },
   "videos": [
     {
@@ -28,10 +28,10 @@
       "bvid": "BV1cuLdzUECX",
       "title": "《少女乐队的呐喊》官方MV「飛べない蝶は夢を見る」中文字幕（不会飞的蝴蝶也会做梦）",
       "pic": "https://i1.hdslb.com/bfs/archive/0bcc1a9f8cc40bafa30b439f65fb84dfb1e64f28.jpg",
-      "view": 794138,
-      "like": 92774,
-      "coin": 31420,
-      "favorite": 40283
+      "view": 798664,
+      "like": 92846,
+      "coin": 31464,
+      "favorite": 40313
     },
     {
       "bvid": "BV1JzQpYTEft",
@@ -43,5 +43,5 @@
       "favorite": 5304
     }
   ],
-  "updated_at": "2026-12-08T09:21+00:00"
+  "updated_at": "2026-12-08T22:55+00:00"
 }
