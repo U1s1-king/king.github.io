@@ -1,7 +1,7 @@
 {
   "relation": {
     "follower": 278,
-    "following": 86
+    "following": 87
   },
   "card": {
     "name": "唯爱基米希",
@@ -9,10 +9,10 @@
     "level": 5,
     "sign": "喵喵喵~",
     "fans": 278,
-    "attention": 86
+    "attention": 87
   },
   "online": {
-    "total": 455093
+    "total": 183350
   },
   "videos": [
     {
@@ -43,5 +43,5 @@
       "favorite": 5304
     }
   ],
-  "updated_at": "2026-12-09T08:58+00:00"
+  "updated_at": "2026-12-10T02:06+00:00"
 }
