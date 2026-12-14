@@ -1,9 +1,25 @@
 {
   "login": "U1s1-king",
-  "public_repos": 11,
+  "public_repos": 13,
   "followers": 4,
   "following": 3,
   "repos": [
+    {
+      "name": "U1s1-king",
+      "html_url": "https://github.com/U1s1-king/U1s1-king",
+      "description": "U1s1-king's profile — a little corner of the internet, built to feel like its own world.",
+      "stargazers_count": 1,
+      "language": null,
+      "updated_at": "2026-12-14T12:34:42Z"
+    },
+    {
+      "name": "fig-studio",
+      "html_url": "https://github.com/U1s1-king/fig-studio",
+      "description": "Figma .fig 解析工作台：设计标准 / 组件 / 页面预览 / 内置编辑器，可导出、可打包成单文件 exe，也可纯浏览器离线运行",
+      "stargazers_count": 1,
+      "language": "JavaScript",
+      "updated_at": "2026-12-14T05:39:10Z"
+    },
     {
       "name": "dsh-live2d-mygo",
       "html_url": "https://github.com/U1s1-king/dsh-live2d-mygo",
@@ -51,22 +67,6 @@
       "stargazers_count": 2,
       "language": "JavaScript",
       "updated_at": "2026-09-18T10:24:23Z"
-    },
-    {
-      "name": "dsh-live2d-pastelpalettes",
-      "html_url": "https://github.com/U1s1-king/dsh-live2d-pastelpalettes",
-      "description": null,
-      "stargazers_count": 2,
-      "language": "JavaScript",
-      "updated_at": "2026-09-18T10:24:21Z"
-    },
-    {
-      "name": "dsh-live2d-roselia",
-      "html_url": "https://github.com/U1s1-king/dsh-live2d-roselia",
-      "description": null,
-      "stargazers_count": 2,
-      "language": "JavaScript",
-      "updated_at": "2026-09-18T10:24:03Z"
     }
   ]
 }
