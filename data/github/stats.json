@@ -1,9 +1,17 @@
 {
   "login": "U1s1-king",
-  "public_repos": 13,
+  "public_repos": 14,
   "followers": 4,
   "following": 3,
   "repos": [
+    {
+      "name": "MOS",
+      "html_url": "https://github.com/U1s1-king/MOS",
+      "description": "MOS -动作捕捉系统可以隔空将手指模拟鼠标进行工作，并且配有手语翻译和内置自定义手语",
+      "stargazers_count": 1,
+      "language": "JavaScript",
+      "updated_at": "2026-12-16T00:21:13Z"
+    },
     {
       "name": "U1s1-king",
       "html_url": "https://github.com/U1s1-king/U1s1-king",
@@ -59,14 +67,6 @@
       "stargazers_count": 2,
       "language": "JavaScript",
       "updated_at": "2026-09-18T10:24:24Z"
-    },
-    {
-      "name": "dsh-live2d-hhw",
-      "html_url": "https://github.com/U1s1-king/dsh-live2d-hhw",
-      "description": null,
-      "stargazers_count": 2,
-      "language": "JavaScript",
-      "updated_at": "2026-09-18T10:24:23Z"
     }
   ]
 }
