@@ -5,6 +5,14 @@
   "following": 3,
   "repos": [
     {
+      "name": "fig-studio",
+      "html_url": "https://github.com/U1s1-king/fig-studio",
+      "description": "Figma .fig 解析工作台：设计标准 / 组件 / 页面预览 / 内置编辑器，可导出、可打包成单文件 exe，也可纯浏览器离线运行",
+      "stargazers_count": 2,
+      "language": "JavaScript",
+      "updated_at": "2026-12-17T06:49:35Z"
+    },
+    {
       "name": "MOS",
       "html_url": "https://github.com/U1s1-king/MOS",
       "description": "MOS -动作捕捉系统可以隔空将手指模拟鼠标进行工作，并且配有手语翻译和内置自定义手语",
@@ -19,14 +27,6 @@
       "stargazers_count": 1,
       "language": null,
       "updated_at": "2026-12-14T12:34:42Z"
-    },
-    {
-      "name": "fig-studio",
-      "html_url": "https://github.com/U1s1-king/fig-studio",
-      "description": "Figma .fig 解析工作台：设计标准 / 组件 / 页面预览 / 内置编辑器，可导出、可打包成单文件 exe，也可纯浏览器离线运行",
-      "stargazers_count": 1,
-      "language": "JavaScript",
-      "updated_at": "2026-12-14T05:39:10Z"
     },
     {
       "name": "dsh-live2d-mygo",
