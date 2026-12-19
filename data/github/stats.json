@@ -5,12 +5,12 @@
   "following": 3,
   "repos": [
     {
-      "name": "fig-studio",
-      "html_url": "https://github.com/U1s1-king/fig-studio",
-      "description": "Figma .fig 解析工作台：设计标准 / 组件 / 页面预览 / 内置编辑器，可导出、可打包成单文件 exe，也可纯浏览器离线运行",
+      "name": "handoff",
+      "html_url": "https://github.com/U1s1-king/handoff",
+      "description": "Handoff：UI 设计到前端交付工作台——解析 Figma .fig、设计标准、原型播放、全局/页面标准与多栈提示词交付模板",
       "stargazers_count": 2,
       "language": "JavaScript",
-      "updated_at": "2026-12-17T06:49:35Z"
+      "updated_at": "2026-12-19T11:32:28Z"
     },
     {
       "name": "MOS",
