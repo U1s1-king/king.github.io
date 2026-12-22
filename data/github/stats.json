@@ -1,17 +1,9 @@
 {
   "login": "U1s1-king",
-  "public_repos": 15,
+  "public_repos": 14,
   "followers": 4,
   "following": 3,
   "repos": [
-    {
-      "name": "jiancai-ocr",
-      "html_url": "https://github.com/U1s1-king/jiancai-ocr",
-      "description": "鉴裁 OCR · 本地优先的答题卡识别与评分系统 | Local-first answer card OCR and grading",
-      "stargazers_count": 1,
-      "language": "TypeScript",
-      "updated_at": "2026-12-22T00:32:04Z"
-    },
     {
       "name": "handoff",
       "html_url": "https://github.com/U1s1-king/handoff",
@@ -67,6 +59,14 @@
       "stargazers_count": 2,
       "language": "JavaScript",
       "updated_at": "2026-09-18T10:24:25Z"
+    },
+    {
+      "name": "dsh-live2d-afterglow",
+      "html_url": "https://github.com/U1s1-king/dsh-live2d-afterglow",
+      "description": null,
+      "stargazers_count": 2,
+      "language": "JavaScript",
+      "updated_at": "2026-09-18T10:24:24Z"
     }
   ]
 }
