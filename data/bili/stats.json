@@ -12,17 +12,17 @@
     "attention": 90
   },
   "online": {
-    "total": 396894
+    "total": 831561
   },
   "videos": [
     {
       "bvid": "BV1KbQ1YGEY8",
       "title": "《少女乐队的呐喊》官方MV「爆ぜて咲く」中文字幕（爆裂绽放）",
       "pic": "https://i1.hdslb.com/bfs/archive/406069ac5be4ef634725999453220caeceb15bcc.jpg",
-      "view": 640557,
-      "like": 50327,
-      "coin": 19779,
-      "favorite": 26573
+      "view": 644095,
+      "like": 50417,
+      "coin": 19828,
+      "favorite": 26673
     },
     {
       "bvid": "BV1cuLdzUECX",
@@ -43,5 +43,5 @@
       "favorite": 42745
     }
   ],
-  "updated_at": "2027-01-01T04:55+00:00"
+  "updated_at": "2027-01-01T14:19+00:00"
 }
