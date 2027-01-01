@@ -5,6 +5,14 @@
   "following": 3,
   "repos": [
     {
+      "name": "dsh-live2d-mygo",
+      "html_url": "https://github.com/U1s1-king/dsh-live2d-mygo",
+      "description": "MyGO!!!!! Live2D 桌宠插件 for DeepSeek Harness（本地模型同源加载，零外部依赖）",
+      "stargazers_count": 15,
+      "language": "JavaScript",
+      "updated_at": "2027-01-01T13:34:15Z"
+    },
+    {
       "name": "handoff",
       "html_url": "https://github.com/U1s1-king/handoff",
       "description": "Handoff：UI 设计到前端交付工作台——解析 Figma .fig、设计标准、原型播放、全局/页面标准与多栈提示词交付模板",
@@ -27,14 +35,6 @@
       "stargazers_count": 1,
       "language": null,
       "updated_at": "2026-12-14T12:34:42Z"
-    },
-    {
-      "name": "dsh-live2d-mygo",
-      "html_url": "https://github.com/U1s1-king/dsh-live2d-mygo",
-      "description": "MyGO!!!!! Live2D 桌宠插件 for DeepSeek Harness（本地模型同源加载，零外部依赖）",
-      "stargazers_count": 13,
-      "language": "JavaScript",
-      "updated_at": "2026-11-25T16:27:07Z"
     },
     {
       "name": "king.github.io",
